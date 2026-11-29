@@ -1,5 +1,6 @@
 // Forked from Paperback-iOS/extensions. See includes/LICENSE and the repository README.
 import {
+    BadgeColor,
     ContentRating,
     DUIForm,
     PagedResults,
@@ -45,13 +46,14 @@ type EntryFormValues = Required<Omit<SaveMangaProgressVariables, 'id' | 'mediaId
 
 export const AniListToolsInfo: SourceInfo = {
     name: 'AniList (Paperback Tools)',
-    author: 'Faizan Durrani ♥ Netsky',
-    authorWebsite: 'https://github.com/browniis/paperbacktools',
+    author: 'browniis, Faizan Durrani & Netsky',
+    authorWebsite: 'https://github.com/browniis/paperbacktools#anilist-paperback-tools',
     contentRating: ContentRating.EVERYONE,
     icon: 'icon.png',
-    version: '1.2.0',
-    description: 'Paperback Tools fork of the official AniList tracker',
+    version: '1.2.1',
+    description: 'Track manga progress and ratings on AniList and manage your AniList custom lists in Paperback.',
     websiteBaseURL: 'https://anilist.co',
+    sourceTags: [{ text: 'Tracker', type: BadgeColor.BLUE }],
     intents: SourceIntents.MANGA_TRACKING | SourceIntents.SETTINGS_UI
 }
 
