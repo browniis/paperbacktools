@@ -2,35 +2,32 @@ on:
   push:
     branches:
       - main
-  pull_request:
-      types: [closed]
-      branches:
-          - main
+  workflow_dispatch:
+
 name: Bundle and Publish Sources
+
+permissions:
+  contents: write
+
 jobs:
   build:
     name: Bundle and Publish Sources
     runs-on: ubuntu-latest
 
-    strategy:
-      matrix:
-        node-version: [14.x]
-
     steps:
       - name: Checkout Branch
-        uses: actions/checkout@v2
+        uses: actions/checkout@v4
       - name: Setup Node.js environment
-        uses: actions/setup-node@v1
+        uses: actions/setup-node@v4
         with:
-          node-version: ${{ matrix.node-version }}
+          node-version: 20
 
       - run: npm install
       - run: npm run bundle
 
       - name: Deploy
-        uses: s0/git-publish-subdir-action@master
-        env:
-          REPO: self
-          BRANCH: gh-pages
-          FOLDER: bundles
-          GITHUB_TOKEN: ${{ secrets.TOKEN }}
+        uses: peaceiris/actions-gh-pages@v4
+        with:
+          github_token: ${{ secrets.GITHUB_TOKEN }}
+          publish_dir: ./bundles
+          publish_branch: gh-pages
