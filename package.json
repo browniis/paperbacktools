@@ -2,7 +2,7 @@
 	"name": "paperbacktools",
 	"repositoryName": "Paperback Tools",
 	"version": "1.4.0",
-	"description": "Paperback extension repository (Kava for Kavita 0.9+ and more)",
+	"description": "Paperback extension repository for Kavita and AniList",
 	"main": "index.js",
 	"scripts": {
 		"start": "tsc && node dist/api.js",
@@ -17,7 +17,7 @@
 		"url": "git+https://github.com/browniis/paperbacktools.git"
 	},
 	"author": "browniis",
-	"license": "BSD-2-Clause",
+	"license": "(BSD-2-Clause AND GPL-3.0-or-later)",
 	"devDependencies": {
 		"@typescript-eslint/eslint-plugin": "^5.62.0",
 		"@typescript-eslint/parser": "^5.62.0",

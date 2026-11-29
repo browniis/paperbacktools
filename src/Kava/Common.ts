@@ -82,6 +82,58 @@ export function getServerUnavailableMangaTiles() {
 	];
 }
 
+export async function getExcludedLibraryIds(apiUrl: string, requestManager: RequestManager): Promise<number[]> {
+	const response = await requestManager.schedule(App.createRequest({
+		url: `${apiUrl}/Library/libraries`,
+		method: 'GET',
+	}), 1);
+	const libraries: { id: number; type: number }[] = JSON.parse(response.data ?? '[]');
+	return libraries.filter(library => library.type === 2 || library.type === 4).map(library => library.id);
+}
+
+const RELATION_LABELS: Record<string, string> = {
+	prequels: 'Prequels',
+	sequels: 'Sequels',
+	spinOffs: 'Spin-offs',
+	sideStories: 'Side Stories',
+	parent: 'Parent Series',
+	adaptations: 'Adaptations',
+	alternativeSettings: 'Alternative Settings',
+	alternativeVersions: 'Alternative Versions',
+	editions: 'Editions',
+	annuals: 'Annuals',
+	contains: 'Contains',
+	doujinshis: 'Doujinshi',
+	characters: 'Shared Characters',
+	cameos: 'Cameos',
+	others: 'Other Related Series',
+};
+
+async function getRelatedSeriesTags(apiUrl: string, mangaId: string, requestManager: RequestManager, stateManager: SourceStateManager): Promise<TagSection[]> {
+	const response = await requestManager.schedule(App.createRequest({
+		url: `${apiUrl}/Series/all-related`,
+		param: `?seriesId=${mangaId}`,
+		method: 'GET',
+	}), 1);
+	if (response.status !== 200) return [];
+
+	const related = JSON.parse(response.data ?? 'null');
+	const { excludeUnsupportedLibrary } = await getOptions(stateManager);
+	const excluded = excludeUnsupportedLibrary ? await getExcludedLibraryIds(apiUrl, requestManager) : [];
+	const sections: TagSection[] = [];
+	for (const [relation, label] of Object.entries(RELATION_LABELS)) {
+		const titles: { id: number; name: string; libraryId: number }[] = related?.[relation];
+		if (!Array.isArray(titles)) continue;
+
+		const tags = titles.filter(series =>
+			Number.isInteger(series?.id) && series.id > 0 && String(series.id) !== mangaId &&
+			typeof series.name === 'string' && series.name.length > 0 && !excluded.includes(series.libraryId)
+		).map(series => App.createTag({ id: `related-series-${series.id}`, label: series.name }));
+		if (tags.length) sections.push(App.createTagSection({ id: `related-${relation}`, label, tags }));
+	}
+	return sections;
+}
+
 export async function getSeriesDetails(mangaId: string, requestManager: RequestManager, stateManager: SourceStateManager) {
 	const kavitaAPI = await getKavitaAPI(stateManager);
 
@@ -95,15 +147,14 @@ export async function getSeriesDetails(mangaId: string, requestManager: RequestM
 		method: 'GET',
 	});
 
-	const promises: Promise<Response>[] = [];
+	const [seriesResponse, metadataResponse, relatedTags] = await Promise.all([
+		requestManager.schedule(seriesRequest, 1),
+		requestManager.schedule(metadataRequest, 1),
+		getRelatedSeriesTags(kavitaAPI.url, mangaId, requestManager, stateManager).catch(() => []),
+	]);
 
-	promises.push(requestManager.schedule(seriesRequest, 1));
-	promises.push(requestManager.schedule(metadataRequest, 1));
-
-	const responses: Response[] = await Promise.all(promises);
-
-	const seriesResult = typeof responses[0]?.data === 'string' ? JSON.parse(responses[0]?.data) : responses[0]?.data;
-	const metadataResult = typeof responses[1]?.data === 'string' ? JSON.parse(responses[1]?.data) : responses[1]?.data;
+	const seriesResult = typeof seriesResponse.data === 'string' ? JSON.parse(seriesResponse.data) : seriesResponse.data;
+	const metadataResult = typeof metadataResponse.data === 'string' ? JSON.parse(metadataResponse.data) : metadataResponse.data;
 
 	// exclude people tags for now
 	const tagNames = ['genres', 'tags']
@@ -156,7 +207,7 @@ export async function getSeriesDetails(mangaId: string, requestManager: RequestM
 		hentai: isAdult,
 		titles: titles,
 		rating: seriesResult.userRating,
-		tags: tagSections,
+		tags: tagSections.concat(relatedTags),
 		//additionalInfo: Record<string, string>
 	};
 }

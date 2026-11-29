@@ -37,6 +37,19 @@ import {
 import { searchRequest } from './Search';
 import { CacheManager } from './CacheManager';
 
+const SERIES_FILTER_ENTITY_TYPE = 0;
+
+interface SeriesSmartFilter {
+	id: number;
+	name: string;
+	filter: string;
+	entityType?: number;
+}
+
+function isSeriesFilter(filter: { entityType?: number }): boolean {
+	return (filter.entityType ?? SERIES_FILTER_ENTITY_TYPE) === SERIES_FILTER_ENTITY_TYPE;
+}
+
 const sortHelper = (a: any, b: any) => {
 	if (a.volume === b.volume) {
 		if (typeof a._sortOrder === 'number' && typeof b._sortOrder === 'number' && a._sortOrder !== b._sortOrder) {
@@ -48,7 +61,7 @@ const sortHelper = (a: any, b: any) => {
 }
 
 export const KavaInfo: SourceInfo = {
-	version: '1.4.0',
+	version: '1.4.1',
 	name: 'Kava',
 	icon: 'icon.png',
 	author: 'browniis',
@@ -279,6 +292,35 @@ export class Kava implements ChapterProviding, HomePageSectionsProviding, MangaP
 		return orderedSections;
 	}
 
+	private async getSeriesSmartFilters(apiUrl: string): Promise<SeriesSmartFilter[]> {
+		const response = await this.requestManager.schedule(App.createRequest({
+			url: `${apiUrl}/Filter`,
+			method: 'GET',
+		}), 1);
+		if (response.status !== 200) throw new Error(`Could not load Kavita Smart Filters (HTTP ${response.status})`);
+
+		const filters = JSON.parse(response.data ?? '[]');
+		return Array.isArray(filters) ? filters.filter((filter: SeriesSmartFilter) =>
+			filter && isSeriesFilter(filter) && typeof filter.filter === 'string' && filter.filter.trim().length > 0
+		) : [];
+	}
+
+	private async decodeSeriesSmartFilter(apiUrl: string, encodedFilter: string | undefined): Promise<Record<string, unknown>> {
+		if (!encodedFilter) throw new Error('Kavita Smart Filter has no saved criteria');
+		const response = await this.requestManager.schedule(App.createRequest({
+			url: `${apiUrl}/Filter/decode`,
+			data: JSON.stringify({ encodedFilter }),
+			method: 'POST',
+		}), 1);
+		if (response.status !== 200) throw new Error(`Could not decode Kavita Smart Filter (HTTP ${response.status})`);
+
+		const filter = JSON.parse(response.data ?? 'null');
+		if (!filter || !isSeriesFilter(filter) || typeof filter.combination !== 'number') {
+			throw new Error('Kavita returned an invalid series filter');
+		}
+		return filter;
+	}
+
 	async getHomePageSections(
 		sectionCallback: (section: HomeSection) => void
 	): Promise<void> {
@@ -363,12 +405,7 @@ export class Kava implements ChapterProviding, HomePageSectionsProviding, MangaP
 
 		if (showSmartFilters) {
 			try {
-				const filterResp = await this.requestManager.schedule(App.createRequest({
-					url: `${kavitaAPI.url}/Filter`,
-					method: 'GET',
-				}), 1);
-				const filters = JSON.parse(filterResp.data ?? '[]');
-				for (const f of (Array.isArray(filters) ? filters : [])) {
+				for (const f of await this.getSeriesSmartFilters(kavitaAPI.url)) {
 					const sid = `filter-${f.id}`;
 					smartFilterEncoded[sid] = f.filter;
 					sections.push(App.createHomeSection({
@@ -434,15 +471,11 @@ export class Kava implements ChapterProviding, HomePageSectionsProviding, MangaP
 			} else if (section.id.startsWith('filter-')) {
 				apiPath = `${kavitaAPI.url}/Series/all-v2?PageNumber=1&PageSize=${pageSize}`;
 				try {
-					const decodeResp = await this.requestManager.schedule(App.createRequest({
-						url: `${kavitaAPI.url}/Filter/decode`,
-						data: JSON.stringify({ encodedFilter: smartFilterEncoded[section.id] ?? '' }),
-						method: 'POST',
-					}), 1);
-					body = JSON.parse(decodeResp.data ?? '{}');
-					this.cacheManager.setCachedData(`smartfilter:${section.id}`, body);
+					body = await this.decodeSeriesSmartFilter(kavitaAPI.url, smartFilterEncoded[section.id]);
 				} catch {
-					body = {};
+					section.items = [];
+					sectionCallback(section);
+					continue;
 				}
 			} else {
 				apiPath = `${kavitaAPI.url}/Series/v2?PageNumber=1&PageSize=${pageSize}`;
@@ -497,6 +530,7 @@ export class Kava implements ChapterProviding, HomePageSectionsProviding, MangaP
 		const { pageSize, excludeUnsupportedLibrary } = await getOptions(this.stateManager);
 		const excludeLibraryIds: number[] = [];
 		const page: number = (metadata?.page ?? 0) + 1;
+		let smartFilter: Record<string, unknown> | undefined;
 
 		let apiPath: string, body: any = {}, id: string = 'id', title: string = 'name', checkLibraryId = false, useBuiltInCache: boolean = false;
 		if (homepageSectionId === 'ondeck') {
@@ -524,8 +558,15 @@ export class Kava implements ChapterProviding, HomePageSectionsProviding, MangaP
 			};
 			checkLibraryId = true;
 		} else if (homepageSectionId.startsWith('filter-')) {
+			smartFilter = metadata?.smartFilter;
+			if (!smartFilter) {
+				const filters = await this.getSeriesSmartFilters(kavitaAPI.url);
+				const filter = filters.find(({ id }) => `filter-${id}` === homepageSectionId);
+				if (!filter) return App.createPagedResults({ results: [] });
+				smartFilter = await this.decodeSeriesSmartFilter(kavitaAPI.url, filter.filter);
+			}
 			apiPath = `${kavitaAPI.url}/Series/all-v2?PageNumber=${page}&PageSize=${pageSize}`;
-			body = this.cacheManager.getCachedData(`smartfilter:${homepageSectionId}`) ?? {};
+			body = smartFilter;
 			checkLibraryId = true;
 		} else {
 			apiPath = `${kavitaAPI.url}/Series/v2?PageNumber=${page}&PageSize=${pageSize}`;
@@ -583,7 +624,7 @@ export class Kava implements ChapterProviding, HomePageSectionsProviding, MangaP
 			}));
 		}
 
-		metadata = tiles.length === 0 ? undefined : { page: page };
+		metadata = tiles.length === 0 ? undefined : smartFilter ? { page, smartFilter } : { page };
 		return App.createPagedResults({
 			results: tiles,
 			metadata: metadata

@@ -8,6 +8,7 @@ import {
 import { CacheManager } from './CacheManager';
 import {
 	KavitaRequestInterceptor,
+	getExcludedLibraryIds,
 	getKavitaAPI,
 	getOptions,
 	getServerUnavailableMangaTiles,
@@ -63,22 +64,29 @@ export async function searchRequest(
 	const { enableRecursiveSearch, excludeUnsupportedLibrary, pageSize } = await getOptions(stateManager);
 	const page: number = metadata?.page ?? 0;
 
-	const excludeLibraryIds: number[] = [];
+	const excludeLibraryIds = excludeUnsupportedLibrary ? await getExcludedLibraryIds(kavitaAPI.url, requestManager) : [];
 
-	if (excludeUnsupportedLibrary) {
-		const request = App.createRequest({
-			url: `${kavitaAPI.url}/Library/libraries`,
-			method: 'GET'
-		});
+	const relatedTag = searchQuery.includedTags?.find(tag => /^related-series-[1-9]\d*$/.test(tag.id));
+	if (relatedTag) {
+		if (page > 0) return App.createPagedResults({ results: [] });
 
-		const response = await requestManager.schedule(request, 1);
-		const result = JSON.parse(response.data ?? '[]');
+		const seriesId = relatedTag.id.slice('related-series-'.length);
+		const response = await requestManager.schedule(App.createRequest({
+			url: `${kavitaAPI.url}/Series/${seriesId}`,
+			method: 'GET',
+		}), 1);
+		if (response.status !== 200) return App.createPagedResults({ results: [] });
 
-		for (const library of result) {
-			if (library.type === 2 || library.type === 4) {
-				excludeLibraryIds.push(library.id);
-			}
+		const series = JSON.parse(response.data ?? 'null');
+		if (String(series?.id) !== seriesId || typeof series.name !== 'string' || excludeLibraryIds.includes(series.libraryId)) {
+			return App.createPagedResults({ results: [] });
 		}
+
+		return App.createPagedResults({ results: [App.createPartialSourceManga({
+			title: series.name,
+			image: `${kavitaAPI.url}/image/series-cover?seriesId=${seriesId}&apiKey=${kavitaAPI.key}`,
+			mangaId: seriesId,
+		})] });
 	}
 
 	const titleSearchIds: string[] = [];
