@@ -6,28 +6,76 @@ on:
 
 name: Bundle and Publish Sources
 
+concurrency:
+  group: paperbacktools-pages
+  cancel-in-progress: false
+
 permissions:
   contents: write
 
 jobs:
-  build:
+  publish:
     name: Bundle and Publish Sources
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
+    timeout-minutes: 10
 
     steps:
-      - name: Checkout Branch
-        uses: actions/checkout@v4
-      - name: Setup Node.js environment
-        uses: actions/setup-node@v4
+      - name: Check out main
+        uses: actions/checkout@v6
         with:
-          node-version: 20
+          persist-credentials: false
 
-      - run: npm install
-      - run: npm run bundle
+      - name: Set up Node.js
+        uses: actions/setup-node@v6
+        with:
+          node-version: 24
+          package-manager-cache: false
 
-      - name: Deploy
+      - name: Install dependencies
+        run: npm install --no-audit --no-fund
+
+      - name: Build Paperback bundles
+        run: npm run bundle
+
+      - name: Verify the extension manifest
+        run: |
+          node <<'NODE'
+          const assert = require('node:assert/strict')
+          const { existsSync, readdirSync } = require('node:fs')
+          const { sources } = require('./bundles/versioning.json')
+          const extensions = readdirSync('src', { withFileTypes: true })
+            .filter(entry => entry.isDirectory() && existsSync(`src/${entry.name}/${entry.name}.ts`))
+            .map(entry => entry.name)
+
+          assert.ok(extensions.length, 'No Paperback extensions found')
+          assert.deepEqual(sources.map(source => source.id).sort(), extensions.sort())
+          for (const { id, version } of sources) {
+            assert.ok(version && existsSync(`bundles/${id}/source.js`), `Missing bundle or version for ${id}`)
+            console.log(`${id} ${version}`)
+          }
+          NODE
+
+      - name: Publish to GitHub Pages
         uses: peaceiris/actions-gh-pages@v4
         with:
           github_token: ${{ secrets.GITHUB_TOKEN }}
           publish_dir: ./bundles
           publish_branch: gh-pages
+
+      - name: Verify the live Paperback repo
+        env:
+          PAPERBACK_REPO_URL: https://browniis.github.io/paperbacktools
+        run: |
+          for attempt in {1..18}; do
+            query="build=${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}-${attempt}"
+            if curl --fail --silent --show-error --max-time 10 \
+              --output "$RUNNER_TEMP/paperback-versioning.json" "$PAPERBACK_REPO_URL/versioning.json?$query" &&
+              cmp --silent bundles/versioning.json "$RUNNER_TEMP/paperback-versioning.json"; then
+              echo "Verified $PAPERBACK_REPO_URL/versioning.json"
+              exit 0
+            fi
+            sleep 10
+          done
+          echo "::error::GitHub Pages did not serve this build's manifest"
+          exit 1
