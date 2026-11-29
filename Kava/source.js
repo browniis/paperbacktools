@@ -721,15 +721,15 @@ var _Sources = (() => {
     }
   });
 
-  // src/Kavya/Kavya.ts
-  var Kavya_exports = {};
-  __export(Kavya_exports, {
-    Kavya: () => Kavya,
-    KavyaInfo: () => KavyaInfo
+  // src/Kava/Kava.ts
+  var Kava_exports = {};
+  __export(Kava_exports, {
+    Kava: () => Kava,
+    KavaInfo: () => KavaInfo
   });
   var import_types = __toESM(require_lib());
 
-  // src/Kavya/Common.ts
+  // src/Kava/Common.ts
   var KAVITA_PUBLICATION_STATUS = {
     0: "Ongoing",
     1: "Hiatus",
@@ -825,16 +825,20 @@ var _Sources = (() => {
       authors.push(writer.name);
     }
     const titles = [seriesResult.name];
-    if (seriesResult.localizedName && seriesResult.localizedName !== seriesResult.name) {
+    if (seriesResult.localizedName && !titles.includes(seriesResult.localizedName)) {
       titles.push(seriesResult.localizedName);
     }
+    if (seriesResult.originalName && !titles.includes(seriesResult.originalName)) {
+      titles.push(seriesResult.originalName);
+    }
+    const isAdult = typeof metadataResult.ageRating === "number" && metadataResult.ageRating >= 12;
     return {
       image: `${kavitaAPI.url}/image/series-cover?seriesId=${mangaId}&apiKey=${kavitaAPI.key}`,
       artist: artists.join(", "),
       author: authors.join(", "),
       desc: (metadataResult.summary ?? "").replace(/<[^>]+>/g, ""),
       status: KAVITA_PUBLICATION_STATUS[metadataResult.publicationStatus] ?? "Unknown",
-      hentai: false,
+      hentai: isAdult,
       titles,
       rating: seriesResult.userRating,
       tags: tagSections
@@ -862,6 +866,9 @@ var _Sources = (() => {
     showOnDeck: true,
     showRecentlyUpdated: true,
     showNewlyAdded: true,
+    showWantToRead: true,
+    showCollections: true,
+    showSmartFilters: false,
     excludeUnsupportedLibrary: false,
     enableRecursiveSearch: false
   };
@@ -878,7 +885,7 @@ var _Sources = (() => {
     });
     const request = App.createRequest({
       url: `${kavitaAPI.url}/Plugin/authenticate`,
-      param: `?apiKey=${kavitaAPI.key}&pluginName=Kavya`,
+      param: `?apiKey=${kavitaAPI.key}&pluginName=Kava`,
       method: "POST"
     });
     const response = await manager.schedule(request, 1);
@@ -890,12 +897,15 @@ var _Sources = (() => {
     const showOnDeck = await stateManager.retrieve("showOnDeck") ?? DEFAULT_VALUES.showOnDeck;
     const showRecentlyUpdated = await stateManager.retrieve("showRecentlyUpdated") ?? DEFAULT_VALUES.showRecentlyUpdated;
     const showNewlyAdded = await stateManager.retrieve("showNewlyAdded") ?? DEFAULT_VALUES.showNewlyAdded;
+    const showWantToRead = await stateManager.retrieve("showWantToRead") ?? DEFAULT_VALUES.showWantToRead;
+    const showCollections = await stateManager.retrieve("showCollections") ?? DEFAULT_VALUES.showCollections;
+    const showSmartFilters = await stateManager.retrieve("showSmartFilters") ?? DEFAULT_VALUES.showSmartFilters;
     const excludeUnsupportedLibrary = await stateManager.retrieve("excludeUnsupportedLibrary") ?? DEFAULT_VALUES.excludeUnsupportedLibrary;
     const enableRecursiveSearch = await stateManager.retrieve("enableRecursiveSearch") ?? DEFAULT_VALUES.enableRecursiveSearch;
-    return { pageSize, showOnDeck, showRecentlyUpdated, showNewlyAdded, excludeUnsupportedLibrary, enableRecursiveSearch };
+    return { pageSize, showOnDeck, showRecentlyUpdated, showNewlyAdded, showWantToRead, showCollections, showSmartFilters, excludeUnsupportedLibrary, enableRecursiveSearch };
   }
 
-  // src/Kavya/Settings.ts
+  // src/Kava/Settings.ts
   var serverSettingsMenu = (stateManager, interceptor) => {
     return App.createDUINavigationButton({
       id: "server_settings",
@@ -1006,6 +1016,45 @@ var _Sources = (() => {
                 })
               }),
               App.createDUISwitch({
+                id: "showWantToRead",
+                label: "Show Want to Read",
+                value: App.createDUIBinding({
+                  async get() {
+                    return values.showWantToRead;
+                  },
+                  async set(value) {
+                    values.showWantToRead = value;
+                    await setStateData(stateManager, interceptor, values);
+                  }
+                })
+              }),
+              App.createDUISwitch({
+                id: "showCollections",
+                label: "Show Collections",
+                value: App.createDUIBinding({
+                  async get() {
+                    return values.showCollections;
+                  },
+                  async set(value) {
+                    values.showCollections = value;
+                    await setStateData(stateManager, interceptor, values);
+                  }
+                })
+              }),
+              App.createDUISwitch({
+                id: "showSmartFilters",
+                label: "Show Smart Filters",
+                value: App.createDUIBinding({
+                  async get() {
+                    return values.showSmartFilters;
+                  },
+                  async set(value) {
+                    values.showSmartFilters = value;
+                    await setStateData(stateManager, interceptor, values);
+                  }
+                })
+              }),
+              App.createDUISwitch({
                 id: "excludeUnsupportedLibrary",
                 label: "Exclude Book & Novel Type Libraries",
                 value: App.createDUIBinding({
@@ -1052,9 +1101,12 @@ var _Sources = (() => {
     const showOnDeck = await stateManager.retrieve("showOnDeck") ?? DEFAULT_VALUES.showOnDeck;
     const showRecentlyUpdated = await stateManager.retrieve("showRecentlyUpdated") ?? DEFAULT_VALUES.showRecentlyUpdated;
     const showNewlyAdded = await stateManager.retrieve("showNewlyAdded") ?? DEFAULT_VALUES.showNewlyAdded;
+    const showWantToRead = await stateManager.retrieve("showWantToRead") ?? DEFAULT_VALUES.showWantToRead;
+    const showCollections = await stateManager.retrieve("showCollections") ?? DEFAULT_VALUES.showCollections;
+    const showSmartFilters = await stateManager.retrieve("showSmartFilters") ?? DEFAULT_VALUES.showSmartFilters;
     const excludeUnsupportedLibrary = await stateManager.retrieve("excludeUnsupportedLibrary") ?? DEFAULT_VALUES.excludeUnsupportedLibrary;
     const enableRecursiveSearch = await stateManager.retrieve("enableRecursiveSearch") ?? DEFAULT_VALUES.enableRecursiveSearch;
-    return { kavitaAddress, kavitaAPIKey, pageSize, showOnDeck, showRecentlyUpdated, showNewlyAdded, excludeUnsupportedLibrary, enableRecursiveSearch };
+    return { kavitaAddress, kavitaAPIKey, pageSize, showOnDeck, showRecentlyUpdated, showNewlyAdded, showWantToRead, showCollections, showSmartFilters, excludeUnsupportedLibrary, enableRecursiveSearch };
   }
   async function setStateData(stateManager, interceptor, data) {
     const promises = [];
@@ -1087,10 +1139,11 @@ var _Sources = (() => {
     if (clear) interceptor.clearAuthorizationString();
   }
 
-  // src/Kavya/Search.ts
+  // src/Kava/Search.ts
   var FILTER_COMPARISON_CONTAINS = 5;
   var FILTER_COMBINATION_AND = 1;
   var FILTER_FIELD_TAGS = 6;
+  var FILTER_FIELD_COLLECTION_TAGS = 7;
   var FILTER_FIELD_GENRES = 18;
   var KAVITA_PERSON_ROLE_TO_FILTER_FIELD = {
     "3": 17,
@@ -1242,6 +1295,9 @@ var _Sources = (() => {
             case "tags":
               addFieldValue(FILTER_FIELD_TAGS, parseInt(rawId ?? "0"));
               break;
+            case "collections":
+              addFieldValue(FILTER_FIELD_COLLECTION_TAGS, parseInt(rawId ?? "0"));
+              break;
           }
         }
         if (peopleTags.length > 0) {
@@ -1302,7 +1358,7 @@ var _Sources = (() => {
     });
   }
 
-  // src/Kavya/CacheManager.ts
+  // src/Kava/CacheManager.ts
   var CacheManager = class {
     constructor() {
       this.cachedData = {};
@@ -1334,17 +1390,22 @@ var _Sources = (() => {
     }
   };
 
-  // src/Kavya/Kavya.ts
+  // src/Kava/Kava.ts
   var sortHelper = (a, b) => {
-    if (a.volume === b.volume) return a.chapNum === b.chapNum ? a._index - b._index : a.chapNum - b.chapNum;
+    if (a.volume === b.volume) {
+      if (typeof a._sortOrder === "number" && typeof b._sortOrder === "number" && a._sortOrder !== b._sortOrder) {
+        return a._sortOrder - b._sortOrder;
+      }
+      return a.chapNum === b.chapNum ? a._index - b._index : a.chapNum - b.chapNum;
+    }
     return a.volume === 0 || b.volume === 0 ? b.volume - a.volume : a.volume - b.volume;
   };
-  var KavyaInfo = {
-    version: "1.3.7",
+  var KavaInfo = {
+    version: "1.4.0",
     name: "Kava",
     icon: "icon.png",
     author: "browniis",
-    authorWebsite: "https://github.com/browniis/kava",
+    authorWebsite: "https://github.com/browniis/paperbacktools",
     description: "Kavita 0.9+ client extension for Paperback (fork of Kavya)",
     contentRating: import_types.ContentRating.EVERYONE,
     websiteBaseURL: "https://www.kavitareader.com/",
@@ -1356,7 +1417,7 @@ var _Sources = (() => {
     ],
     intents: import_types.SourceIntents.COLLECTION_MANAGEMENT | import_types.SourceIntents.HOMEPAGE_SECTIONS | import_types.SourceIntents.MANGA_CHAPTERS | import_types.SourceIntents.MANGA_TRACKING | import_types.SourceIntents.SETTINGS_UI
   };
-  var Kavya = class {
+  var Kava = class {
     constructor() {
       this.stateManager = App.createSourceStateManager();
       this.cacheManager = new CacheManager();
@@ -1417,6 +1478,7 @@ var _Sources = (() => {
             volume: volNum,
             // assign both special and chapters w/o volumes w/ volume 0 as it's hidden by paperback
             group: `${chapter.isSpecial ? "Specials \xB7 " : ""}${chapter.pages} pages ${progress}`,
+            _sortOrder: typeof chapter.sortOrder === "number" ? chapter.sortOrder : void 0,
             _index: i++
             // sortIndex is unused, as it seems to have an issue when changing the sort order
           };
@@ -1506,8 +1568,31 @@ var _Sources = (() => {
           })
         );
       }
+      promises.push(
+        this.requestManager.schedule(App.createRequest({
+          url: `${kavitaAPI.url}/Collection`,
+          param: "?ownedOnly=false",
+          method: "GET"
+        }), 1).then((response) => {
+          const collections = JSON.parse(response.data ?? "[]");
+          const tags = [];
+          for (const col of Array.isArray(collections) ? collections : []) {
+            tags.push(App.createTag({ id: `collections-${col.id}`, label: col.title }));
+          }
+          if (tags.length > 0) {
+            tagSections["collections"] = App.createTagSection({
+              id: "collections",
+              label: "collections",
+              tags
+            });
+          }
+        }).catch(() => {
+        })
+      );
       await Promise.all(promises);
-      return tagNames.map((tag) => tagSections[tag]);
+      const orderedSections = tagNames.map((tag) => tagSections[tag]).filter(Boolean);
+      if (tagSections["collections"]) orderedSections.push(tagSections["collections"]);
+      return orderedSections;
     }
     async getHomePageSections(sectionCallback) {
       if (!await this.interceptor.isServerAvailable()) {
@@ -1523,13 +1608,22 @@ var _Sources = (() => {
         return;
       }
       const kavitaAPI = await getKavitaAPI(this.stateManager);
-      const { showOnDeck, showRecentlyUpdated, showNewlyAdded, excludeUnsupportedLibrary } = await getOptions(this.stateManager);
+      const { showOnDeck, showRecentlyUpdated, showNewlyAdded, showWantToRead, showCollections, showSmartFilters, excludeUnsupportedLibrary } = await getOptions(this.stateManager);
       const pageSize = (await getOptions(this.stateManager)).pageSize / 2;
       const sections = [];
+      const smartFilterEncoded = {};
       if (showOnDeck) {
         sections.push(App.createHomeSection({
           id: "ondeck",
           title: "On Deck",
+          containsMoreItems: false,
+          type: "singleRowNormal"
+        }));
+      }
+      if (showWantToRead) {
+        sections.push(App.createHomeSection({
+          id: "wanttoread",
+          title: "Want to Read",
           containsMoreItems: false,
           type: "singleRowNormal"
         }));
@@ -1549,6 +1643,45 @@ var _Sources = (() => {
           containsMoreItems: false,
           type: "singleRowNormal"
         }));
+      }
+      if (showCollections) {
+        try {
+          const colResp = await this.requestManager.schedule(App.createRequest({
+            url: `${kavitaAPI.url}/Collection`,
+            param: "?ownedOnly=false",
+            method: "GET"
+          }), 1);
+          const collections = JSON.parse(colResp.data ?? "[]");
+          for (const col of Array.isArray(collections) ? collections : []) {
+            sections.push(App.createHomeSection({
+              id: `collection-${col.id}`,
+              title: col.title,
+              containsMoreItems: false,
+              type: "singleRowNormal"
+            }));
+          }
+        } catch {
+        }
+      }
+      if (showSmartFilters) {
+        try {
+          const filterResp = await this.requestManager.schedule(App.createRequest({
+            url: `${kavitaAPI.url}/Filter`,
+            method: "GET"
+          }), 1);
+          const filters = JSON.parse(filterResp.data ?? "[]");
+          for (const f of Array.isArray(filters) ? filters : []) {
+            const sid = `filter-${f.id}`;
+            smartFilterEncoded[sid] = f.filter;
+            sections.push(App.createHomeSection({
+              id: sid,
+              title: f.name,
+              containsMoreItems: false,
+              type: "singleRowNormal"
+            }));
+          }
+        } catch {
+        }
       }
       const request = App.createRequest({
         url: `${kavitaAPI.url}/Library/libraries`,
@@ -1575,26 +1708,45 @@ var _Sources = (() => {
       }
       for (const section of sections) {
         let apiPath, body = {}, id = "id", title = "name";
-        switch (section.id) {
-          case "ondeck":
-            apiPath = `${kavitaAPI.url}/Series/on-deck?PageNumber=1&PageSize=${pageSize}`;
-            break;
-          case "recentlyupdated":
-            apiPath = `${kavitaAPI.url}/Series/recently-updated-series`;
-            id = "seriesId", title = "seriesName";
-            break;
-          case "newlyadded":
-            apiPath = `${kavitaAPI.url}/Series/recently-added-v2?PageNumber=1&PageSize=${pageSize}`;
-            break;
-          default:
-            apiPath = `${kavitaAPI.url}/Series/v2?PageNumber=1&PageSize=${pageSize}`;
-            body = {
-              statements: [{ comparison: 0, field: 19, value: section.id }],
-              combination: 1,
-              sortOptions: { sortField: 1, isAscending: true },
-              limitTo: 0
-            };
-            break;
+        if (section.id === "ondeck") {
+          apiPath = `${kavitaAPI.url}/Series/on-deck?PageNumber=1&PageSize=${pageSize}`;
+        } else if (section.id === "wanttoread") {
+          apiPath = `${kavitaAPI.url}/want-to-read/v2?PageNumber=1&PageSize=${pageSize}`;
+        } else if (section.id === "recentlyupdated") {
+          apiPath = `${kavitaAPI.url}/Series/recently-updated-series`;
+          id = "seriesId", title = "seriesName";
+        } else if (section.id === "newlyadded") {
+          apiPath = `${kavitaAPI.url}/Series/recently-added-v2?PageNumber=1&PageSize=${pageSize}`;
+        } else if (section.id.startsWith("collection-")) {
+          const colId = section.id.slice("collection-".length);
+          apiPath = `${kavitaAPI.url}/Series/all-v2?PageNumber=1&PageSize=${pageSize}`;
+          body = {
+            statements: [{ comparison: 5, field: 7, value: colId }],
+            combination: 1,
+            sortOptions: { sortField: 1, isAscending: true },
+            limitTo: 0
+          };
+        } else if (section.id.startsWith("filter-")) {
+          apiPath = `${kavitaAPI.url}/Series/all-v2?PageNumber=1&PageSize=${pageSize}`;
+          try {
+            const decodeResp = await this.requestManager.schedule(App.createRequest({
+              url: `${kavitaAPI.url}/Filter/decode`,
+              data: JSON.stringify({ encodedFilter: smartFilterEncoded[section.id] ?? "" }),
+              method: "POST"
+            }), 1);
+            body = JSON.parse(decodeResp.data ?? "{}");
+            this.cacheManager.setCachedData(`smartfilter:${section.id}`, body);
+          } catch {
+            body = {};
+          }
+        } else {
+          apiPath = `${kavitaAPI.url}/Series/v2?PageNumber=1&PageSize=${pageSize}`;
+          body = {
+            statements: [{ comparison: 0, field: 19, value: section.id }],
+            combination: 1,
+            sortOptions: { sortField: 1, isAscending: true },
+            limitTo: 0
+          };
         }
         const request2 = App.createRequest({
           url: apiPath,
@@ -1629,30 +1781,42 @@ var _Sources = (() => {
       const excludeLibraryIds = [];
       const page = (metadata?.page ?? 0) + 1;
       let apiPath, body = {}, id = "id", title = "name", checkLibraryId = false, useBuiltInCache = false;
-      switch (homepageSectionId) {
-        case "ondeck":
-          apiPath = `${kavitaAPI.url}/Series/on-deck?PageNumber=${page}&PageSize=${pageSize}`;
-          checkLibraryId = true;
-          break;
-        case "recentlyupdated":
-          apiPath = `${kavitaAPI.url}/Series/recently-updated-series`;
-          id = "seriesId", title = "seriesName";
-          checkLibraryId = true;
-          useBuiltInCache = true;
-          break;
-        case "newlyadded":
-          apiPath = `${kavitaAPI.url}/Series/recently-added-v2?PageNumber=${page}&PageSize=${pageSize}`;
-          checkLibraryId = true;
-          break;
-        default:
-          apiPath = `${kavitaAPI.url}/Series/v2?PageNumber=${page}&PageSize=${pageSize}`;
-          body = {
-            statements: [{ comparison: 0, field: 19, value: homepageSectionId }],
-            combination: 1,
-            sortOptions: { sortField: 1, isAscending: true },
-            limitTo: 0
-          };
-          break;
+      if (homepageSectionId === "ondeck") {
+        apiPath = `${kavitaAPI.url}/Series/on-deck?PageNumber=${page}&PageSize=${pageSize}`;
+        checkLibraryId = true;
+      } else if (homepageSectionId === "wanttoread") {
+        apiPath = `${kavitaAPI.url}/want-to-read/v2?PageNumber=${page}&PageSize=${pageSize}`;
+        checkLibraryId = true;
+      } else if (homepageSectionId === "recentlyupdated") {
+        apiPath = `${kavitaAPI.url}/Series/recently-updated-series`;
+        id = "seriesId", title = "seriesName";
+        checkLibraryId = true;
+        useBuiltInCache = true;
+      } else if (homepageSectionId === "newlyadded") {
+        apiPath = `${kavitaAPI.url}/Series/recently-added-v2?PageNumber=${page}&PageSize=${pageSize}`;
+        checkLibraryId = true;
+      } else if (homepageSectionId.startsWith("collection-")) {
+        const colId = homepageSectionId.slice("collection-".length);
+        apiPath = `${kavitaAPI.url}/Series/all-v2?PageNumber=${page}&PageSize=${pageSize}`;
+        body = {
+          statements: [{ comparison: 5, field: 7, value: colId }],
+          combination: 1,
+          sortOptions: { sortField: 1, isAscending: true },
+          limitTo: 0
+        };
+        checkLibraryId = true;
+      } else if (homepageSectionId.startsWith("filter-")) {
+        apiPath = `${kavitaAPI.url}/Series/all-v2?PageNumber=${page}&PageSize=${pageSize}`;
+        body = this.cacheManager.getCachedData(`smartfilter:${homepageSectionId}`) ?? {};
+        checkLibraryId = true;
+      } else {
+        apiPath = `${kavitaAPI.url}/Series/v2?PageNumber=${page}&PageSize=${pageSize}`;
+        body = {
+          statements: [{ comparison: 0, field: 19, value: homepageSectionId }],
+          combination: 1,
+          sortOptions: { sortField: 1, isAscending: true },
+          limitTo: 0
+        };
       }
       const request = App.createRequest({
         url: apiPath,
@@ -1744,15 +1908,23 @@ var _Sources = (() => {
       });
     }
     async getMangaProgressManagementForm(mangaId) {
+      let initialWantToRead = false;
       return App.createDUIForm({
         sections: async () => {
           const kavitaAPI = await getKavitaAPI(this.stateManager);
-          const request = App.createRequest({
-            url: `${kavitaAPI.url}/Series/${mangaId}`,
-            method: "GET"
-          });
-          const response = await this.requestManager.schedule(request, 1);
-          const result = JSON.parse(response?.data ?? "{}");
+          const [seriesResponse, wtrResponse] = await Promise.all([
+            this.requestManager.schedule(App.createRequest({
+              url: `${kavitaAPI.url}/Series/${mangaId}`,
+              method: "GET"
+            }), 1),
+            this.requestManager.schedule(App.createRequest({
+              url: `${kavitaAPI.url}/want-to-read`,
+              param: `?seriesId=${mangaId}`,
+              method: "GET"
+            }), 1).catch(() => void 0)
+          ]);
+          const result = JSON.parse(seriesResponse?.data ?? "{}");
+          initialWantToRead = (wtrResponse?.data ?? "").trim() === "true";
           return [
             App.createDUISection({
               id: "seriesInfo",
@@ -1773,6 +1945,11 @@ var _Sources = (() => {
                   id: "pagesRead",
                   label: "Pages Read",
                   value: `${result.pagesRead} / ${result.pages}`
+                }),
+                App.createDUISwitch({
+                  id: "wantToRead",
+                  label: "Want to Read",
+                  value: initialWantToRead
                 })
               ]
             }),
@@ -1800,11 +1977,28 @@ var _Sources = (() => {
         },
         onSubmit: async (values) => {
           const kavitaAPI = await getKavitaAPI(this.stateManager);
+          const numericId = parseInt(mangaId);
           await this.requestManager.schedule(App.createRequest({
             url: `${kavitaAPI.url}/Series/update-rating`,
-            data: JSON.stringify({ seriesId: parseInt(mangaId), userRating: values.rating, userReview: values.review }),
+            data: JSON.stringify({ seriesId: numericId, userRating: values.rating, userReview: values.review }),
             method: "POST"
           }), 1);
+          if (typeof values.review === "string" && values.review.trim().length > 0) {
+            await this.requestManager.schedule(App.createRequest({
+              url: `${kavitaAPI.url}/review/series`,
+              data: JSON.stringify({ seriesId: numericId, body: values.review }),
+              method: "POST"
+            }), 1).catch(() => {
+            });
+          }
+          if (typeof values.wantToRead === "boolean" && values.wantToRead !== initialWantToRead) {
+            const wtrPath = values.wantToRead ? "want-to-read/add-series" : "want-to-read/remove-series";
+            await this.requestManager.schedule(App.createRequest({
+              url: `${kavitaAPI.url}/${wtrPath}`,
+              data: JSON.stringify({ seriesIds: [numericId] }),
+              method: "POST"
+            }), 1);
+          }
         }
       });
     }
@@ -1847,6 +2041,6 @@ var _Sources = (() => {
       }
     }
   };
-  return __toCommonJS(Kavya_exports);
+  return __toCommonJS(Kava_exports);
 })();
 this.Sources = _Sources; if (typeof exports === 'object' && typeof module !== 'undefined') {module.exports.Sources = this.Sources;}
