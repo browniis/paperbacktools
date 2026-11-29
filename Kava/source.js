@@ -783,6 +783,52 @@ var _Sources = (() => {
       })
     ];
   }
+  async function getExcludedLibraryIds(apiUrl, requestManager) {
+    const response = await requestManager.schedule(App.createRequest({
+      url: `${apiUrl}/Library/libraries`,
+      method: "GET"
+    }), 1);
+    const libraries = JSON.parse(response.data ?? "[]");
+    return libraries.filter((library) => library.type === 2 || library.type === 4).map((library) => library.id);
+  }
+  var RELATION_LABELS = {
+    prequels: "Prequels",
+    sequels: "Sequels",
+    spinOffs: "Spin-offs",
+    sideStories: "Side Stories",
+    parent: "Parent Series",
+    adaptations: "Adaptations",
+    alternativeSettings: "Alternative Settings",
+    alternativeVersions: "Alternative Versions",
+    editions: "Editions",
+    annuals: "Annuals",
+    contains: "Contains",
+    doujinshis: "Doujinshi",
+    characters: "Shared Characters",
+    cameos: "Cameos",
+    others: "Other Related Series"
+  };
+  async function getRelatedSeriesTags(apiUrl, mangaId, requestManager, stateManager) {
+    const response = await requestManager.schedule(App.createRequest({
+      url: `${apiUrl}/Series/all-related`,
+      param: `?seriesId=${mangaId}`,
+      method: "GET"
+    }), 1);
+    if (response.status !== 200) return [];
+    const related = JSON.parse(response.data ?? "null");
+    const { excludeUnsupportedLibrary } = await getOptions(stateManager);
+    const excluded = excludeUnsupportedLibrary ? await getExcludedLibraryIds(apiUrl, requestManager) : [];
+    const sections = [];
+    for (const [relation, label] of Object.entries(RELATION_LABELS)) {
+      const titles = related?.[relation];
+      if (!Array.isArray(titles)) continue;
+      const tags = titles.filter(
+        (series) => Number.isInteger(series?.id) && series.id > 0 && String(series.id) !== mangaId && typeof series.name === "string" && series.name.length > 0 && !excluded.includes(series.libraryId)
+      ).map((series) => App.createTag({ id: `related-series-${series.id}`, label: series.name }));
+      if (tags.length) sections.push(App.createTagSection({ id: `related-${relation}`, label, tags }));
+    }
+    return sections;
+  }
   async function getSeriesDetails(mangaId, requestManager, stateManager) {
     const kavitaAPI = await getKavitaAPI(stateManager);
     const seriesRequest = App.createRequest({
@@ -794,12 +840,13 @@ var _Sources = (() => {
       param: `?seriesId=${mangaId}`,
       method: "GET"
     });
-    const promises = [];
-    promises.push(requestManager.schedule(seriesRequest, 1));
-    promises.push(requestManager.schedule(metadataRequest, 1));
-    const responses = await Promise.all(promises);
-    const seriesResult = typeof responses[0]?.data === "string" ? JSON.parse(responses[0]?.data) : responses[0]?.data;
-    const metadataResult = typeof responses[1]?.data === "string" ? JSON.parse(responses[1]?.data) : responses[1]?.data;
+    const [seriesResponse, metadataResponse, relatedTags] = await Promise.all([
+      requestManager.schedule(seriesRequest, 1),
+      requestManager.schedule(metadataRequest, 1),
+      getRelatedSeriesTags(kavitaAPI.url, mangaId, requestManager, stateManager).catch(() => [])
+    ]);
+    const seriesResult = typeof seriesResponse.data === "string" ? JSON.parse(seriesResponse.data) : seriesResponse.data;
+    const metadataResult = typeof metadataResponse.data === "string" ? JSON.parse(metadataResponse.data) : metadataResponse.data;
     const tagNames = ["genres", "tags"];
     const tagSections = [];
     for (const tagName of tagNames) {
@@ -841,7 +888,7 @@ var _Sources = (() => {
       hentai: isAdult,
       titles,
       rating: seriesResult.userRating,
-      tags: tagSections
+      tags: tagSections.concat(relatedTags)
       //additionalInfo: Record<string, string>
     };
   }
@@ -1184,19 +1231,25 @@ var _Sources = (() => {
     const kavitaAPI = await getKavitaAPI(stateManager);
     const { enableRecursiveSearch, excludeUnsupportedLibrary, pageSize } = await getOptions(stateManager);
     const page = metadata?.page ?? 0;
-    const excludeLibraryIds = [];
-    if (excludeUnsupportedLibrary) {
-      const request = App.createRequest({
-        url: `${kavitaAPI.url}/Library/libraries`,
+    const excludeLibraryIds = excludeUnsupportedLibrary ? await getExcludedLibraryIds(kavitaAPI.url, requestManager) : [];
+    const relatedTag = searchQuery.includedTags?.find((tag) => /^related-series-[1-9]\d*$/.test(tag.id));
+    if (relatedTag) {
+      if (page > 0) return App.createPagedResults({ results: [] });
+      const seriesId = relatedTag.id.slice("related-series-".length);
+      const response = await requestManager.schedule(App.createRequest({
+        url: `${kavitaAPI.url}/Series/${seriesId}`,
         method: "GET"
-      });
-      const response = await requestManager.schedule(request, 1);
-      const result2 = JSON.parse(response.data ?? "[]");
-      for (const library of result2) {
-        if (library.type === 2 || library.type === 4) {
-          excludeLibraryIds.push(library.id);
-        }
+      }), 1);
+      if (response.status !== 200) return App.createPagedResults({ results: [] });
+      const series = JSON.parse(response.data ?? "null");
+      if (String(series?.id) !== seriesId || typeof series.name !== "string" || excludeLibraryIds.includes(series.libraryId)) {
+        return App.createPagedResults({ results: [] });
       }
+      return App.createPagedResults({ results: [App.createPartialSourceManga({
+        title: series.name,
+        image: `${kavitaAPI.url}/image/series-cover?seriesId=${seriesId}&apiKey=${kavitaAPI.key}`,
+        mangaId: seriesId
+      })] });
     }
     const titleSearchIds = [];
     const tagSearchTiles = [];
@@ -1391,6 +1444,10 @@ var _Sources = (() => {
   };
 
   // src/Kava/Kava.ts
+  var SERIES_FILTER_ENTITY_TYPE = 0;
+  function isSeriesFilter(filter) {
+    return (filter.entityType ?? SERIES_FILTER_ENTITY_TYPE) === SERIES_FILTER_ENTITY_TYPE;
+  }
   var sortHelper = (a, b) => {
     if (a.volume === b.volume) {
       if (typeof a._sortOrder === "number" && typeof b._sortOrder === "number" && a._sortOrder !== b._sortOrder) {
@@ -1401,7 +1458,7 @@ var _Sources = (() => {
     return a.volume === 0 || b.volume === 0 ? b.volume - a.volume : a.volume - b.volume;
   };
   var KavaInfo = {
-    version: "1.4.0",
+    version: "1.4.1",
     name: "Kava",
     icon: "icon.png",
     author: "browniis",
@@ -1594,6 +1651,31 @@ var _Sources = (() => {
       if (tagSections["collections"]) orderedSections.push(tagSections["collections"]);
       return orderedSections;
     }
+    async getSeriesSmartFilters(apiUrl) {
+      const response = await this.requestManager.schedule(App.createRequest({
+        url: `${apiUrl}/Filter`,
+        method: "GET"
+      }), 1);
+      if (response.status !== 200) throw new Error(`Could not load Kavita Smart Filters (HTTP ${response.status})`);
+      const filters = JSON.parse(response.data ?? "[]");
+      return Array.isArray(filters) ? filters.filter(
+        (filter) => filter && isSeriesFilter(filter) && typeof filter.filter === "string" && filter.filter.trim().length > 0
+      ) : [];
+    }
+    async decodeSeriesSmartFilter(apiUrl, encodedFilter) {
+      if (!encodedFilter) throw new Error("Kavita Smart Filter has no saved criteria");
+      const response = await this.requestManager.schedule(App.createRequest({
+        url: `${apiUrl}/Filter/decode`,
+        data: JSON.stringify({ encodedFilter }),
+        method: "POST"
+      }), 1);
+      if (response.status !== 200) throw new Error(`Could not decode Kavita Smart Filter (HTTP ${response.status})`);
+      const filter = JSON.parse(response.data ?? "null");
+      if (!filter || !isSeriesFilter(filter) || typeof filter.combination !== "number") {
+        throw new Error("Kavita returned an invalid series filter");
+      }
+      return filter;
+    }
     async getHomePageSections(sectionCallback) {
       if (!await this.interceptor.isServerAvailable()) {
         sectionCallback(
@@ -1665,12 +1747,7 @@ var _Sources = (() => {
       }
       if (showSmartFilters) {
         try {
-          const filterResp = await this.requestManager.schedule(App.createRequest({
-            url: `${kavitaAPI.url}/Filter`,
-            method: "GET"
-          }), 1);
-          const filters = JSON.parse(filterResp.data ?? "[]");
-          for (const f of Array.isArray(filters) ? filters : []) {
+          for (const f of await this.getSeriesSmartFilters(kavitaAPI.url)) {
             const sid = `filter-${f.id}`;
             smartFilterEncoded[sid] = f.filter;
             sections.push(App.createHomeSection({
@@ -1729,15 +1806,11 @@ var _Sources = (() => {
         } else if (section.id.startsWith("filter-")) {
           apiPath = `${kavitaAPI.url}/Series/all-v2?PageNumber=1&PageSize=${pageSize}`;
           try {
-            const decodeResp = await this.requestManager.schedule(App.createRequest({
-              url: `${kavitaAPI.url}/Filter/decode`,
-              data: JSON.stringify({ encodedFilter: smartFilterEncoded[section.id] ?? "" }),
-              method: "POST"
-            }), 1);
-            body = JSON.parse(decodeResp.data ?? "{}");
-            this.cacheManager.setCachedData(`smartfilter:${section.id}`, body);
+            body = await this.decodeSeriesSmartFilter(kavitaAPI.url, smartFilterEncoded[section.id]);
           } catch {
-            body = {};
+            section.items = [];
+            sectionCallback(section);
+            continue;
           }
         } else {
           apiPath = `${kavitaAPI.url}/Series/v2?PageNumber=1&PageSize=${pageSize}`;
@@ -1780,6 +1853,7 @@ var _Sources = (() => {
       const { pageSize, excludeUnsupportedLibrary } = await getOptions(this.stateManager);
       const excludeLibraryIds = [];
       const page = (metadata?.page ?? 0) + 1;
+      let smartFilter;
       let apiPath, body = {}, id = "id", title = "name", checkLibraryId = false, useBuiltInCache = false;
       if (homepageSectionId === "ondeck") {
         apiPath = `${kavitaAPI.url}/Series/on-deck?PageNumber=${page}&PageSize=${pageSize}`;
@@ -1806,8 +1880,15 @@ var _Sources = (() => {
         };
         checkLibraryId = true;
       } else if (homepageSectionId.startsWith("filter-")) {
+        smartFilter = metadata?.smartFilter;
+        if (!smartFilter) {
+          const filters = await this.getSeriesSmartFilters(kavitaAPI.url);
+          const filter = filters.find(({ id: id2 }) => `filter-${id2}` === homepageSectionId);
+          if (!filter) return App.createPagedResults({ results: [] });
+          smartFilter = await this.decodeSeriesSmartFilter(kavitaAPI.url, filter.filter);
+        }
         apiPath = `${kavitaAPI.url}/Series/all-v2?PageNumber=${page}&PageSize=${pageSize}`;
-        body = this.cacheManager.getCachedData(`smartfilter:${homepageSectionId}`) ?? {};
+        body = smartFilter;
         checkLibraryId = true;
       } else {
         apiPath = `${kavitaAPI.url}/Series/v2?PageNumber=${page}&PageSize=${pageSize}`;
@@ -1856,7 +1937,7 @@ var _Sources = (() => {
           subtitle: void 0
         }));
       }
-      metadata = tiles.length === 0 ? void 0 : { page };
+      metadata = tiles.length === 0 ? void 0 : smartFilter ? { page, smartFilter } : { page };
       return App.createPagedResults({
         results: tiles,
         metadata
