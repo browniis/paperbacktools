@@ -18,6 +18,7 @@ import {
 const FILTER_COMPARISON_CONTAINS = 5;
 const FILTER_COMBINATION_AND = 1;
 const FILTER_FIELD_TAGS = 6;
+const FILTER_FIELD_COLLECTION_TAGS = 7;
 const FILTER_FIELD_GENRES = 18;
 
 // Maps Kavita PersonRole enum -> Kavita FilterField enum for /api/Series/all-v2
@@ -194,6 +195,9 @@ export async function searchRequest(
 						break;
 					case 'tags':
 						addFieldValue(FILTER_FIELD_TAGS, parseInt(rawId ?? '0'));
+						break;
+					case 'collections':
+						addFieldValue(FILTER_FIELD_COLLECTION_TAGS, parseInt(rawId ?? '0'));
 						break;
 				}
 			}

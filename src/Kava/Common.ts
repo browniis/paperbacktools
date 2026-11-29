@@ -137,9 +137,15 @@ export async function getSeriesDetails(mangaId: string, requestManager: RequestM
 	}
 
 	const titles: string[] = [seriesResult.name];
-	if (seriesResult.localizedName && seriesResult.localizedName !== seriesResult.name) {
+	if (seriesResult.localizedName && !titles.includes(seriesResult.localizedName)) {
 		titles.push(seriesResult.localizedName);
 	}
+	if (seriesResult.originalName && !titles.includes(seriesResult.originalName)) {
+		titles.push(seriesResult.originalName);
+	}
+
+	// Kavita AgeRating: 12 = AdultsOnly18Plus, 13 = X18Plus, 14 = R18Plus
+	const isAdult = typeof metadataResult.ageRating === 'number' && metadataResult.ageRating >= 12;
 
 	return {
 		image: `${kavitaAPI.url}/image/series-cover?seriesId=${mangaId}&apiKey=${kavitaAPI.key}`,
@@ -147,7 +153,7 @@ export async function getSeriesDetails(mangaId: string, requestManager: RequestM
 		author: authors.join(', '),
 		desc: (metadataResult.summary ?? '').replace(/<[^>]+>/g, ''),
 		status: KAVITA_PUBLICATION_STATUS[metadataResult.publicationStatus] ?? 'Unknown',
-		hentai: false,
+		hentai: isAdult,
 		titles: titles,
 		rating: seriesResult.userRating,
 		tags: tagSections,
@@ -183,6 +189,9 @@ export const DEFAULT_VALUES: any = {
 	showOnDeck: true,
 	showRecentlyUpdated: true,
 	showNewlyAdded: true,
+	showWantToRead: true,
+	showCollections: true,
+	showSmartFilters: false,
 	excludeUnsupportedLibrary: false,
 	
 	enableRecursiveSearch: false
@@ -203,7 +212,7 @@ export async function getAuthorization(stateManager: SourceStateManager): Promis
 	});
 	const request = App.createRequest({
 		url: `${kavitaAPI.url}/Plugin/authenticate`,
-		param: `?apiKey=${kavitaAPI.key}&pluginName=Kavya`,
+		param: `?apiKey=${kavitaAPI.key}&pluginName=Kava`,
 		method: 'POST'
 	});
 	const response = await manager.schedule(request, 1);
@@ -219,6 +228,9 @@ export async function getOptions(
 	showOnDeck: boolean;
 	showRecentlyUpdated: boolean;
 	showNewlyAdded: boolean;
+	showWantToRead: boolean;
+	showCollections: boolean;
+	showSmartFilters: boolean;
 	excludeUnsupportedLibrary: boolean;
 	enableRecursiveSearch: boolean;
 }> {
@@ -226,9 +238,12 @@ export async function getOptions(
 	const showOnDeck = (await stateManager.retrieve('showOnDeck') as boolean) ?? DEFAULT_VALUES.showOnDeck;
 	const showRecentlyUpdated = (await stateManager.retrieve('showRecentlyUpdated') as boolean) ?? DEFAULT_VALUES.showRecentlyUpdated;
 	const showNewlyAdded = (await stateManager.retrieve('showNewlyAdded') as boolean) ?? DEFAULT_VALUES.showNewlyAdded;
+	const showWantToRead = (await stateManager.retrieve('showWantToRead') as boolean) ?? DEFAULT_VALUES.showWantToRead;
+	const showCollections = (await stateManager.retrieve('showCollections') as boolean) ?? DEFAULT_VALUES.showCollections;
+	const showSmartFilters = (await stateManager.retrieve('showSmartFilters') as boolean) ?? DEFAULT_VALUES.showSmartFilters;
 	const excludeUnsupportedLibrary = (await stateManager.retrieve('excludeUnsupportedLibrary') as boolean) ?? DEFAULT_VALUES.excludeUnsupportedLibrary;
 
 	const enableRecursiveSearch = (await stateManager.retrieve('enableRecursiveSearch') as boolean) ?? DEFAULT_VALUES.enableRecursiveSearch;
 
-	return { pageSize, showOnDeck, showRecentlyUpdated, showNewlyAdded, excludeUnsupportedLibrary, enableRecursiveSearch };
+	return { pageSize, showOnDeck, showRecentlyUpdated, showNewlyAdded, showWantToRead, showCollections, showSmartFilters, excludeUnsupportedLibrary, enableRecursiveSearch };
 }

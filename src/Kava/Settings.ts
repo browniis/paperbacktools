@@ -121,6 +121,45 @@ export const serverSettingsMenu = (
 							})
 						}),
 						App.createDUISwitch({
+							id: 'showWantToRead',
+							label: 'Show Want to Read',
+							value: App.createDUIBinding({
+								async get() {
+									return values.showWantToRead;
+								},
+								async set(value) {
+									values.showWantToRead = value;
+									await setStateData(stateManager, interceptor, values);
+								}
+							})
+						}),
+						App.createDUISwitch({
+							id: 'showCollections',
+							label: 'Show Collections',
+							value: App.createDUIBinding({
+								async get() {
+									return values.showCollections;
+								},
+								async set(value) {
+									values.showCollections = value;
+									await setStateData(stateManager, interceptor, values);
+								}
+							})
+						}),
+						App.createDUISwitch({
+							id: 'showSmartFilters',
+							label: 'Show Smart Filters',
+							value: App.createDUIBinding({
+								async get() {
+									return values.showSmartFilters;
+								},
+								async set(value) {
+									values.showSmartFilters = value;
+									await setStateData(stateManager, interceptor, values);
+								}
+							})
+						}),
+						App.createDUISwitch({
 							id: 'excludeUnsupportedLibrary',
 							label: 'Exclude Book & Novel Type Libraries',
 							value: App.createDUIBinding({
@@ -169,11 +208,14 @@ export async function retrieveStateData(stateManager: SourceStateManager) {
 	const showOnDeck = (await stateManager.retrieve('showOnDeck') as boolean) ?? DEFAULT_VALUES.showOnDeck;
 	const showRecentlyUpdated = (await stateManager.retrieve('showRecentlyUpdated') as boolean) ?? DEFAULT_VALUES.showRecentlyUpdated;
 	const showNewlyAdded = (await stateManager.retrieve('showNewlyAdded') as boolean) ?? DEFAULT_VALUES.showNewlyAdded;
+	const showWantToRead = (await stateManager.retrieve('showWantToRead') as boolean) ?? DEFAULT_VALUES.showWantToRead;
+	const showCollections = (await stateManager.retrieve('showCollections') as boolean) ?? DEFAULT_VALUES.showCollections;
+	const showSmartFilters = (await stateManager.retrieve('showSmartFilters') as boolean) ?? DEFAULT_VALUES.showSmartFilters;
 	const excludeUnsupportedLibrary = (await stateManager.retrieve('excludeUnsupportedLibrary') as boolean) ?? DEFAULT_VALUES.excludeUnsupportedLibrary;
 
 	const enableRecursiveSearch = (await stateManager.retrieve('enableRecursiveSearch') as boolean) ?? DEFAULT_VALUES.enableRecursiveSearch;
 
-	return { kavitaAddress, kavitaAPIKey, pageSize, showOnDeck, showRecentlyUpdated, showNewlyAdded, excludeUnsupportedLibrary, enableRecursiveSearch }
+	return { kavitaAddress, kavitaAPIKey, pageSize, showOnDeck, showRecentlyUpdated, showNewlyAdded, showWantToRead, showCollections, showSmartFilters, excludeUnsupportedLibrary, enableRecursiveSearch }
 }
 
 export async function setStateData(stateManager: SourceStateManager, interceptor: KavitaRequestInterceptor, data: Record<string, any>) {

@@ -38,16 +38,21 @@ import { searchRequest } from './Search';
 import { CacheManager } from './CacheManager';
 
 const sortHelper = (a: any, b: any) => {
-	if (a.volume === b.volume) return a.chapNum === b.chapNum ? a._index - b._index : a.chapNum - b.chapNum;
+	if (a.volume === b.volume) {
+		if (typeof a._sortOrder === 'number' && typeof b._sortOrder === 'number' && a._sortOrder !== b._sortOrder) {
+			return a._sortOrder - b._sortOrder;
+		}
+		return a.chapNum === b.chapNum ? a._index - b._index : a.chapNum - b.chapNum;
+	}
 	return a.volume === 0 || b.volume === 0 ? b.volume - a.volume : a.volume - b.volume;
 }
 
-export const KavyaInfo: SourceInfo = {
-	version: '1.3.7',
+export const KavaInfo: SourceInfo = {
+	version: '1.4.0',
 	name: 'Kava',
 	icon: 'icon.png',
 	author: 'browniis',
-	authorWebsite: 'https://github.com/browniis/kava',
+	authorWebsite: 'https://github.com/browniis/paperbacktools',
 	description: 'Kavita 0.9+ client extension for Paperback (fork of Kavya)',
 	contentRating: ContentRating.EVERYONE,
 	websiteBaseURL: 'https://www.kavitareader.com/',
@@ -60,7 +65,7 @@ export const KavyaInfo: SourceInfo = {
 	intents: SourceIntents.COLLECTION_MANAGEMENT | SourceIntents.HOMEPAGE_SECTIONS | SourceIntents.MANGA_CHAPTERS | SourceIntents.MANGA_TRACKING | SourceIntents.SETTINGS_UI
 };
 
-export class Kavya implements ChapterProviding, HomePageSectionsProviding, MangaProgressProviding, MangaProviding, RequestManagerProviding, SearchResultsProviding {
+export class Kava implements ChapterProviding, HomePageSectionsProviding, MangaProgressProviding, MangaProviding, RequestManagerProviding, SearchResultsProviding {
 	stateManager = App.createSourceStateManager();
 
 	cacheManager = new CacheManager();
@@ -127,6 +132,7 @@ export class Kavya implements ChapterProviding, HomePageSectionsProviding, Manga
 					time: new Date(chapter.releaseDate === '0001-01-01T00:00:00' ? chapter.created : chapter.releaseDate),
 					volume: volNum, // assign both special and chapters w/o volumes w/ volume 0 as it's hidden by paperback
 					group: `${(chapter.isSpecial ? 'Specials · ' : '')}${chapter.pages} pages ${progress}`,
+					_sortOrder: typeof chapter.sortOrder === 'number' ? chapter.sortOrder : undefined,
 					_index: i++,
 					// sortIndex is unused, as it seems to have an issue when changing the sort order
 				};
@@ -245,8 +251,32 @@ export class Kavya implements ChapterProviding, HomePageSectionsProviding, Manga
 			);
 		}
 
+		// Include Kavita Collections as a searchable tag section
+		promises.push(
+			this.requestManager.schedule(App.createRequest({
+				url: `${kavitaAPI.url}/Collection`,
+				param: '?ownedOnly=false',
+				method: 'GET',
+			}), 1).then((response) => {
+				const collections = JSON.parse(response.data ?? '[]');
+				const tags: Tag[] = [];
+				for (const col of (Array.isArray(collections) ? collections : [])) {
+					tags.push(App.createTag({ id: `collections-${col.id}`, label: col.title }));
+				}
+				if (tags.length > 0) {
+					tagSections['collections'] = App.createTagSection({
+						id: 'collections',
+						label: 'collections',
+						tags: tags
+					});
+				}
+			}).catch(() => { /* ignore if collections unavailable */ })
+		);
+
 		await Promise.all(promises);
-		return tagNames.map((tag) => tagSections[tag]);
+		const orderedSections = tagNames.map((tag) => tagSections[tag]).filter(Boolean);
+		if (tagSections['collections']) orderedSections.push(tagSections['collections']);
+		return orderedSections;
 	}
 
 	async getHomePageSections(
@@ -269,16 +299,26 @@ export class Kavya implements ChapterProviding, HomePageSectionsProviding, Manga
 		// We won't use `await this.getKavitaAPI()` as we do not want to throw an error on
 		// the homepage when server settings are not set
 		const kavitaAPI = await getKavitaAPI(this.stateManager);
-		const { showOnDeck, showRecentlyUpdated, showNewlyAdded, excludeUnsupportedLibrary } = await getOptions(this.stateManager);
+		const { showOnDeck, showRecentlyUpdated, showNewlyAdded, showWantToRead, showCollections, showSmartFilters, excludeUnsupportedLibrary } = await getOptions(this.stateManager);
 		const pageSize = (await getOptions(this.stateManager)).pageSize / 2;
 
-		// The source define two homepage sections: new and latest
-		const sections = [];
+		// Build configured homepage sections
+		const sections: HomeSection[] = [];
+		const smartFilterEncoded: Record<string, string> = {};
 
 		if (showOnDeck) {
 			sections.push(App.createHomeSection({
 				id: 'ondeck',
 				title: 'On Deck',
+				containsMoreItems: false,
+				type: 'singleRowNormal'
+			}));
+		}
+
+		if (showWantToRead) {
+			sections.push(App.createHomeSection({
+				id: 'wanttoread',
+				title: 'Want to Read',
 				containsMoreItems: false,
 				type: 'singleRowNormal'
 			}));
@@ -300,6 +340,45 @@ export class Kavya implements ChapterProviding, HomePageSectionsProviding, Manga
 				containsMoreItems: false,
 				type: 'singleRowNormal'
 			}));
+		}
+
+		if (showCollections) {
+			try {
+				const colResp = await this.requestManager.schedule(App.createRequest({
+					url: `${kavitaAPI.url}/Collection`,
+					param: '?ownedOnly=false',
+					method: 'GET',
+				}), 1);
+				const collections = JSON.parse(colResp.data ?? '[]');
+				for (const col of (Array.isArray(collections) ? collections : [])) {
+					sections.push(App.createHomeSection({
+						id: `collection-${col.id}`,
+						title: col.title,
+						containsMoreItems: false,
+						type: 'singleRowNormal'
+					}));
+				}
+			} catch { /* ignore */ }
+		}
+
+		if (showSmartFilters) {
+			try {
+				const filterResp = await this.requestManager.schedule(App.createRequest({
+					url: `${kavitaAPI.url}/Filter`,
+					method: 'GET',
+				}), 1);
+				const filters = JSON.parse(filterResp.data ?? '[]');
+				for (const f of (Array.isArray(filters) ? filters : [])) {
+					const sid = `filter-${f.id}`;
+					smartFilterEncoded[sid] = f.filter;
+					sections.push(App.createHomeSection({
+						id: sid,
+						title: f.name,
+						containsMoreItems: false,
+						type: 'singleRowNormal'
+					}));
+				}
+			} catch { /* ignore */ }
 		}
 
 		const request = App.createRequest({
@@ -334,26 +413,45 @@ export class Kavya implements ChapterProviding, HomePageSectionsProviding, Manga
 
 		for (const section of sections) {
 			let apiPath: string, body: any = {}, id: string = 'id', title: string = 'name';
-			switch (section.id) {
-				case 'ondeck':
-					apiPath = `${kavitaAPI.url}/Series/on-deck?PageNumber=1&PageSize=${pageSize}`;
-					break;
-				case 'recentlyupdated':
-					apiPath = `${kavitaAPI.url}/Series/recently-updated-series`;
-					id = 'seriesId', title = 'seriesName';
-					break;
-				case 'newlyadded':
-					apiPath = `${kavitaAPI.url}/Series/recently-added-v2?PageNumber=1&PageSize=${pageSize}`;
-					break;
-				default:
-					apiPath = `${kavitaAPI.url}/Series/v2?PageNumber=1&PageSize=${pageSize}`;
-					body = {
-						statements: [{ comparison: 0, field: 19, value: section.id }],
-						combination: 1,
-						sortOptions: { sortField: 1, isAscending: true },
-						limitTo: 0
-					};
-					break;
+			if (section.id === 'ondeck') {
+				apiPath = `${kavitaAPI.url}/Series/on-deck?PageNumber=1&PageSize=${pageSize}`;
+			} else if (section.id === 'wanttoread') {
+				apiPath = `${kavitaAPI.url}/want-to-read/v2?PageNumber=1&PageSize=${pageSize}`;
+			} else if (section.id === 'recentlyupdated') {
+				apiPath = `${kavitaAPI.url}/Series/recently-updated-series`;
+				id = 'seriesId', title = 'seriesName';
+			} else if (section.id === 'newlyadded') {
+				apiPath = `${kavitaAPI.url}/Series/recently-added-v2?PageNumber=1&PageSize=${pageSize}`;
+			} else if (section.id.startsWith('collection-')) {
+				const colId = section.id.slice('collection-'.length);
+				apiPath = `${kavitaAPI.url}/Series/all-v2?PageNumber=1&PageSize=${pageSize}`;
+				body = {
+					statements: [{ comparison: 5, field: 7, value: colId }],
+					combination: 1,
+					sortOptions: { sortField: 1, isAscending: true },
+					limitTo: 0
+				};
+			} else if (section.id.startsWith('filter-')) {
+				apiPath = `${kavitaAPI.url}/Series/all-v2?PageNumber=1&PageSize=${pageSize}`;
+				try {
+					const decodeResp = await this.requestManager.schedule(App.createRequest({
+						url: `${kavitaAPI.url}/Filter/decode`,
+						data: JSON.stringify({ encodedFilter: smartFilterEncoded[section.id] ?? '' }),
+						method: 'POST',
+					}), 1);
+					body = JSON.parse(decodeResp.data ?? '{}');
+					this.cacheManager.setCachedData(`smartfilter:${section.id}`, body);
+				} catch {
+					body = {};
+				}
+			} else {
+				apiPath = `${kavitaAPI.url}/Series/v2?PageNumber=1&PageSize=${pageSize}`;
+				body = {
+					statements: [{ comparison: 0, field: 19, value: section.id }],
+					combination: 1,
+					sortOptions: { sortField: 1, isAscending: true },
+					limitTo: 0
+				};
 			}
 			
 			const request = App.createRequest({
@@ -401,30 +499,42 @@ export class Kavya implements ChapterProviding, HomePageSectionsProviding, Manga
 		const page: number = (metadata?.page ?? 0) + 1;
 
 		let apiPath: string, body: any = {}, id: string = 'id', title: string = 'name', checkLibraryId = false, useBuiltInCache: boolean = false;
-		switch (homepageSectionId) {
-			case 'ondeck':
-				apiPath = `${kavitaAPI.url}/Series/on-deck?PageNumber=${page}&PageSize=${pageSize}`;
-				checkLibraryId = true;
-				break;
-			case 'recentlyupdated':
-				apiPath = `${kavitaAPI.url}/Series/recently-updated-series`;
-				id = 'seriesId', title = 'seriesName';
-				checkLibraryId = true;
-				useBuiltInCache = true;
-				break;
-			case 'newlyadded':
-				apiPath = `${kavitaAPI.url}/Series/recently-added-v2?PageNumber=${page}&PageSize=${pageSize}`;
-				checkLibraryId = true;
-				break;
-			default:
-				apiPath = `${kavitaAPI.url}/Series/v2?PageNumber=${page}&PageSize=${pageSize}`;
-				body = {
-					statements: [{ comparison: 0, field: 19, value: homepageSectionId }],
-					combination: 1,
-					sortOptions: { sortField: 1, isAscending: true },
-					limitTo: 0
-				};
-				break;
+		if (homepageSectionId === 'ondeck') {
+			apiPath = `${kavitaAPI.url}/Series/on-deck?PageNumber=${page}&PageSize=${pageSize}`;
+			checkLibraryId = true;
+		} else if (homepageSectionId === 'wanttoread') {
+			apiPath = `${kavitaAPI.url}/want-to-read/v2?PageNumber=${page}&PageSize=${pageSize}`;
+			checkLibraryId = true;
+		} else if (homepageSectionId === 'recentlyupdated') {
+			apiPath = `${kavitaAPI.url}/Series/recently-updated-series`;
+			id = 'seriesId', title = 'seriesName';
+			checkLibraryId = true;
+			useBuiltInCache = true;
+		} else if (homepageSectionId === 'newlyadded') {
+			apiPath = `${kavitaAPI.url}/Series/recently-added-v2?PageNumber=${page}&PageSize=${pageSize}`;
+			checkLibraryId = true;
+		} else if (homepageSectionId.startsWith('collection-')) {
+			const colId = homepageSectionId.slice('collection-'.length);
+			apiPath = `${kavitaAPI.url}/Series/all-v2?PageNumber=${page}&PageSize=${pageSize}`;
+			body = {
+				statements: [{ comparison: 5, field: 7, value: colId }],
+				combination: 1,
+				sortOptions: { sortField: 1, isAscending: true },
+				limitTo: 0
+			};
+			checkLibraryId = true;
+		} else if (homepageSectionId.startsWith('filter-')) {
+			apiPath = `${kavitaAPI.url}/Series/all-v2?PageNumber=${page}&PageSize=${pageSize}`;
+			body = this.cacheManager.getCachedData(`smartfilter:${homepageSectionId}`) ?? {};
+			checkLibraryId = true;
+		} else {
+			apiPath = `${kavitaAPI.url}/Series/v2?PageNumber=${page}&PageSize=${pageSize}`;
+			body = {
+				statements: [{ comparison: 0, field: 19, value: homepageSectionId }],
+				combination: 1,
+				sortOptions: { sortField: 1, isAscending: true },
+				limitTo: 0
+			};
 		}
 
 		const request = App.createRequest({
@@ -535,16 +645,24 @@ export class Kavya implements ChapterProviding, HomePageSectionsProviding, Manga
 	}
 
 	async getMangaProgressManagementForm(mangaId: string): Promise<DUIForm> {
+		let initialWantToRead = false;
 		return App.createDUIForm({
 			sections: async () => {
 				const kavitaAPI = await getKavitaAPI(this.stateManager);
 
-				const request = App.createRequest({
-					url: `${kavitaAPI.url}/Series/${mangaId}`,
-					method: 'GET',
-				});
-				const response = await this.requestManager.schedule(request, 1);
-				const result = JSON.parse(response?.data ?? '{}');
+				const [seriesResponse, wtrResponse] = await Promise.all([
+					this.requestManager.schedule(App.createRequest({
+						url: `${kavitaAPI.url}/Series/${mangaId}`,
+						method: 'GET',
+					}), 1),
+					this.requestManager.schedule(App.createRequest({
+						url: `${kavitaAPI.url}/want-to-read`,
+						param: `?seriesId=${mangaId}`,
+						method: 'GET',
+					}), 1).catch(() => undefined)
+				]);
+				const result = JSON.parse(seriesResponse?.data ?? '{}');
+				initialWantToRead = (wtrResponse?.data ?? '').trim() === 'true';
 
 				return [
 					App.createDUISection({
@@ -566,6 +684,11 @@ export class Kavya implements ChapterProviding, HomePageSectionsProviding, Manga
 								id: 'pagesRead',
 								label: 'Pages Read',
 								value: `${result.pagesRead} / ${result.pages}`
+							}),
+							App.createDUISwitch({
+								id: 'wantToRead',
+								label: 'Want to Read',
+								value: initialWantToRead
 							})
 						]
 					}),
@@ -593,12 +716,30 @@ export class Kavya implements ChapterProviding, HomePageSectionsProviding, Manga
 			},
 			onSubmit: async (values) => {
 				const kavitaAPI = await getKavitaAPI(this.stateManager);
+				const numericId = parseInt(mangaId);
 
 				await this.requestManager.schedule(App.createRequest({
-                    url: `${kavitaAPI.url}/Series/update-rating`,
-					data: JSON.stringify({seriesId: parseInt(mangaId), userRating: values.rating, userReview: values.review}),
-                    method: 'POST'
-                }), 1);
+					url: `${kavitaAPI.url}/Series/update-rating`,
+					data: JSON.stringify({ seriesId: numericId, userRating: values.rating, userReview: values.review }),
+					method: 'POST'
+				}), 1);
+
+				if (typeof values.review === 'string' && values.review.trim().length > 0) {
+					await this.requestManager.schedule(App.createRequest({
+						url: `${kavitaAPI.url}/review/series`,
+						data: JSON.stringify({ seriesId: numericId, body: values.review }),
+						method: 'POST'
+					}), 1).catch(() => { /* ignore if review endpoint rejects */ });
+				}
+
+				if (typeof values.wantToRead === 'boolean' && values.wantToRead !== initialWantToRead) {
+					const wtrPath = values.wantToRead ? 'want-to-read/add-series' : 'want-to-read/remove-series';
+					await this.requestManager.schedule(App.createRequest({
+						url: `${kavitaAPI.url}/${wtrPath}`,
+						data: JSON.stringify({ seriesIds: [numericId] }),
+						method: 'POST'
+					}), 1);
+				}
 			}
 		});
 	}

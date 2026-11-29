@@ -1,8 +1,8 @@
 {
-	"name": "kava",
-	"repositoryName": "Kava",
-	"version": "1.3.7",
-	"description": "Kava — Kavita 0.9+ client extension for Paperback",
+	"name": "paperbacktools",
+	"repositoryName": "Paperback Tools",
+	"version": "1.4.0",
+	"description": "Paperback extension repository (Kava for Kavita 0.9+ and more)",
 	"main": "index.js",
 	"scripts": {
 		"start": "tsc && node dist/api.js",
@@ -14,7 +14,7 @@
 	},
 	"repository": {
 		"type": "git",
-		"url": "git+https://github.com/browniis/kava.git"
+		"url": "git+https://github.com/browniis/paperbacktools.git"
 	},
 	"author": "browniis",
 	"license": "BSD-2-Clause",
