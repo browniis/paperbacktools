@@ -1341,11 +1341,11 @@ var _Sources = (() => {
   };
   var KavyaInfo = {
     version: "1.3.7",
-    name: "Kavya",
+    name: "Kava",
     icon: "icon.png",
-    author: "ACK72",
-    authorWebsite: "https://github.com/ACK72",
-    description: "Kavita client extension for Paperback",
+    author: "browniis",
+    authorWebsite: "https://github.com/browniis/kava",
+    description: "Kavita 0.9+ client extension for Paperback (fork of Kavya)",
     contentRating: import_types.ContentRating.EVERYONE,
     websiteBaseURL: "https://www.kavitareader.com/",
     sourceTags: [
