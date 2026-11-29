@@ -509,14 +509,14 @@ var _Sources = (() => {
       "use strict";
       Object.defineProperty(exports, "__esModule", { value: true });
       exports.BadgeColor = void 0;
-      var BadgeColor;
-      (function(BadgeColor2) {
-        BadgeColor2["BLUE"] = "default";
-        BadgeColor2["GREEN"] = "success";
-        BadgeColor2["GREY"] = "info";
-        BadgeColor2["YELLOW"] = "warning";
-        BadgeColor2["RED"] = "danger";
-      })(BadgeColor = exports.BadgeColor || (exports.BadgeColor = {}));
+      var BadgeColor2;
+      (function(BadgeColor3) {
+        BadgeColor3["BLUE"] = "default";
+        BadgeColor3["GREEN"] = "success";
+        BadgeColor3["GREY"] = "info";
+        BadgeColor3["YELLOW"] = "warning";
+        BadgeColor3["RED"] = "danger";
+      })(BadgeColor2 = exports.BadgeColor || (exports.BadgeColor = {}));
     }
   });
 
@@ -1012,13 +1012,14 @@ var _Sources = (() => {
   var ANILIST_GRAPHQL_ENDPOINT = "https://graphql.anilist.co/";
   var AniListToolsInfo = {
     name: "AniList (Paperback Tools)",
-    author: "Faizan Durrani \u2665 Netsky",
-    authorWebsite: "https://github.com/browniis/paperbacktools",
+    author: "browniis, Faizan Durrani & Netsky",
+    authorWebsite: "https://github.com/browniis/paperbacktools#anilist-paperback-tools",
     contentRating: import_types.ContentRating.EVERYONE,
     icon: "icon.png",
-    version: "1.2.0",
-    description: "Paperback Tools fork of the official AniList tracker",
+    version: "1.2.1",
+    description: "Track manga progress and ratings on AniList and manage your AniList custom lists in Paperback.",
     websiteBaseURL: "https://anilist.co",
+    sourceTags: [{ text: "Tracker", type: import_types.BadgeColor.BLUE }],
     intents: import_types.SourceIntents.MANGA_TRACKING | import_types.SourceIntents.SETTINGS_UI
   };
   var AniListTools = class {
