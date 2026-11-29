@@ -43,7 +43,7 @@ const sortHelper = (a: any, b: any) => {
 }
 
 export const KavyaInfo: SourceInfo = {
-	version: '1.3.6',
+	version: '1.3.7',
 	name: 'Kavya',
 	icon: 'icon.png',
 	author: 'ACK72',
@@ -109,18 +109,23 @@ export class Kavya implements ChapterProviding, HomePageSectionsProviding, Manga
 		let i = 0;
 		let j = 1;
 		for (const volume of result) {
-			for (const chapter of volume.chapters) {
-				const name = chapter.number === chapter.range ? chapter.titleName ?? '' : `${chapter.range.replace(`${chapter.number}-`, '')}${chapter.titleName ? ` - ${chapter.titleName}` : ''}`;
-				const title: string = chapter.range.endsWith('.epub') ? chapter.range.slice(0, -5) : chapter.range.slice(0, -4);
+			for (const chapter of (volume.chapters ?? [])) {
+				const range: string = chapter.range ?? '';
+				const titleName: string = chapter.titleName ?? '';
+				const name = chapter.number === range ? titleName : `${range.replace(`${chapter.number}-`, '')}${titleName ? ` - ${titleName}` : ''}`;
+				const title: string = range.endsWith('.epub') ? range.slice(0, -5) : (range.includes('.') ? range.slice(0, range.lastIndexOf('.')) : range);
 				const progress: string = chapter.pagesRead === 0 ? '' : chapter.pages === chapter.pagesRead ? '· Read' : `· Reading ${chapter.pagesRead} page`;
+				const parsedChapNum = parseFloat(chapter.number);
+				const parsedVolNum = parseFloat(volume.name);
+				const volNum = (chapter.isSpecial || volume.number === -100000 || volume.name === '-100000' || isNaN(parsedVolNum)) ? 0 : parsedVolNum;
 				
 				const item: any = {
 					id: `${chapter.id}`,
 					mangaId: mangaId,
-					chapNum: chapter.number === '-100000' ? 1 : (chapter.isSpecial ? j++ : parseFloat(chapter.number)), // chapter.number is 0 when it's a special
+					chapNum: chapter.number === '-100000' ? 1 : (chapter.isSpecial ? j++ : (isNaN(parsedChapNum) ? 0 : parsedChapNum)), // chapter.number is 0 when it's a special
 					name: chapter.isSpecial ? title : name,
 					time: new Date(chapter.releaseDate === '0001-01-01T00:00:00' ? chapter.created : chapter.releaseDate),
-					volume: chapter.isSpecial ? 0 : volume.name === '-100000' ? 0 : parseFloat(volume.name) , // assign both special and chapters w/o volumes w/ volume 0 as it's hidden by paperback
+					volume: volNum, // assign both special and chapters w/o volumes w/ volume 0 as it's hidden by paperback
 					group: `${(chapter.isSpecial ? 'Specials · ' : '')}${chapter.pages} pages ${progress}`,
 					_index: i++,
 					// sortIndex is unused, as it seems to have an issue when changing the sort order
@@ -194,7 +199,7 @@ export class Kavya implements ChapterProviding, HomePageSectionsProviding, Manga
 		const libraryResult = JSON.parse(libraryResponse.data ?? '[]');
 
 		for (const library of libraryResult) {
-			if (excludeUnsupportedLibrary && library.type === 2) continue;
+			if (excludeUnsupportedLibrary && (library.type === 2 || library.type === 4)) continue;
 			includeLibraryIds.push(library.id);
 		}
 		
@@ -222,7 +227,8 @@ export class Kavya implements ChapterProviding, HomePageSectionsProviding, Manga
 							case 'people':
 								if (!names.includes(item.name)) {
 									names.push(item.name);
-									tags.push(App.createTag({id: `${tagName}-${item.role}.${item.id}`, label: item.name}))
+									const role = item.role ?? item.roles?.[0] ?? 0;
+									tags.push(App.createTag({id: `${tagName}-${role}.${item.id}`, label: item.name}))
 								}
 								break;
 							default:
@@ -307,7 +313,7 @@ export class Kavya implements ChapterProviding, HomePageSectionsProviding, Manga
 		const excludeLibraryIds: number[] = [];
 		
 		for (const library of result) {
-			if (excludeUnsupportedLibrary && library.type === 2) {
+			if (excludeUnsupportedLibrary && (library.type === 2 || library.type === 4)) {
 				excludeLibraryIds.push(library.id);
 				continue;
 			}
@@ -452,7 +458,7 @@ export class Kavya implements ChapterProviding, HomePageSectionsProviding, Manga
 			const libraryResult = JSON.parse(libraryResponse.data ?? '[]');
 
 			for (const library of libraryResult) {
-				if (library.type === 2) excludeLibraryIds.push(library.id);
+				if (library.type === 2 || library.type === 4) excludeLibraryIds.push(library.id);
 			}
 		}
 
@@ -489,10 +495,11 @@ export class Kavya implements ChapterProviding, HomePageSectionsProviding, Manga
 
 		let i = 0;
 		for (const volume of result) {
-			for (const chapter of volume.chapters) {
+			for (const chapter of (volume.chapters ?? [])) {
+				const parsedChapNum = parseFloat(chapter.number);
 				const item: any = {
-					chapNum: parseFloat(chapter.number),
-					volume: volume.number,
+					chapNum: isNaN(parsedChapNum) ? 0 : parsedChapNum,
+					volume: volume.number === -100000 ? 0 : volume.number,
 					time: new Date(chapter.lastReadingProgressUtc),
 					read: chapter.pagesRead === chapter.pages,
 					_index: i++,
@@ -522,7 +529,7 @@ export class Kavya implements ChapterProviding, HomePageSectionsProviding, Manga
 			mangaId: mangaId,
 			lastReadChapterNumber: lastReadChapterNumber,
 			lastReadVolumeNumber: lastReadVolumeNumber,
-			trackedListName: 'TEST',
+			trackedListName: 'Kavita',
 			lastReadTime: lastReadTime
 		});
 	}
@@ -589,7 +596,7 @@ export class Kavya implements ChapterProviding, HomePageSectionsProviding, Manga
 
 				await this.requestManager.schedule(App.createRequest({
                     url: `${kavitaAPI.url}/Series/update-rating`,
-					data: JSON.stringify({seriesId: mangaId, userRating: values.rating, userReview: values.review}),
+					data: JSON.stringify({seriesId: parseInt(mangaId), userRating: values.rating, userReview: values.review}),
                     method: 'POST'
                 }), 1);
 			}

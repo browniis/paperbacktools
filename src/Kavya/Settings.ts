@@ -184,11 +184,13 @@ export async function setStateData(stateManager: SourceStateManager, interceptor
 	for (const [key, value] of Object.entries(data)) {
 		if (prevStateData[key] !== value) {
 			switch (key) {
-				case 'kavitaAddress':
-					promises.push(stateManager.store(key, value));
-					promises.push(stateManager.store('kavitaAPIUrl', value + (value.slice(-1) === '/' ? 'api' : '/api')));
+				case 'kavitaAddress': {
+					const cleaned = String(value).trim().replace(/\/+$/, '');
+					promises.push(stateManager.store(key, cleaned));
+					promises.push(stateManager.store('kavitaAPIUrl', `${cleaned}/api`));
 					clear = true;
 					break;
+				}
 				case 'kavitaAPIKey':
 					promises.push(stateManager.keychain.store(key, value));
 					clear = true;

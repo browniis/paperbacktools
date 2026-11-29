@@ -47,6 +47,9 @@ export class KavitaRequestInterceptor implements SourceInterceptor {
 	}
 
 	async interceptResponse(response: Response): Promise<Response> {
+		if (response.status === 401) {
+			this.clearAuthorizationString();
+		}
 		return response;
 	}
 
@@ -109,7 +112,7 @@ export async function getSeriesDetails(mangaId: string, requestManager: RequestM
 	for (const tagName of tagNames) {
 		const tags: Tag[] = [];
 
-		for (const tag of metadataResult[tagName]) {
+		for (const tag of (metadataResult[tagName] ?? [])) {
 			tags.push(App.createTag({
 				id: `${tagName}-${tag.id}`,
 				label: tag.title
@@ -124,23 +127,28 @@ export async function getSeriesDetails(mangaId: string, requestManager: RequestM
 	}
 
 	let artists = [];
-	for (const penciller of metadataResult.pencillers) {
+	for (const penciller of (metadataResult.pencillers ?? [])) {
 		artists.push(penciller.name);
 	}
 
 	let authors = [];
-	for (const writer of metadataResult.writers) {
+	for (const writer of (metadataResult.writers ?? [])) {
 		authors.push(writer.name);
+	}
+
+	const titles: string[] = [seriesResult.name];
+	if (seriesResult.localizedName && seriesResult.localizedName !== seriesResult.name) {
+		titles.push(seriesResult.localizedName);
 	}
 
 	return {
 		image: `${kavitaAPI.url}/image/series-cover?seriesId=${mangaId}&apiKey=${kavitaAPI.key}`,
 		artist: artists.join(', '),
 		author: authors.join(', '),
-		desc: metadataResult.summary.replace(/<[^>]+>/g, ''),
+		desc: (metadataResult.summary ?? '').replace(/<[^>]+>/g, ''),
 		status: KAVITA_PUBLICATION_STATUS[metadataResult.publicationStatus] ?? 'Unknown',
 		hentai: false,
-		titles: [seriesResult.name],
+		titles: titles,
 		rating: seriesResult.userRating,
 		tags: tagSections,
 		//additionalInfo: Record<string, string>
